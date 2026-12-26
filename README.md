@@ -25,6 +25,67 @@ npm run build      # static export to out/
 
 Serve `out/` with any static file host.
 
+## Docker deployment with Caddy
+
+The repository includes a two-container production setup:
+
+- `app` — multi-stage build compiles the Next.js static export and serves `out/` with `nginx-unprivileged` on internal port `8080`. It is not exposed to the host.
+- `caddy` — terminates TLS on ports `80`/`443` and reverse-proxies to `app:8080` using the `DOMAIN` and `ACME_EMAIL` environment variables. Caddy obtains and renews HTTPS certificates automatically.
+
+```text
+Internet -> Caddy (:80/:443, TLS) -> app:8080 (nginx serving out/)
+```
+
+### First start
+
+Requirements:
+
+- A public domain whose `A`/`AAAA` DNS record points to this Docker host.
+- Inbound `80/tcp`, `443/tcp`, and ideally `443/udp` (HTTP/3) allowed in the firewall.
+- No other service already bound to ports `80` or `443`.
+
+```bash
+cp .env.example .env
+# edit .env and set DOMAIN=your-public-domain.com and ACME_EMAIL=you@example.com
+
+docker compose up -d --build
+docker compose logs -f caddy
+```
+
+Verify:
+
+```bash
+curl -I https://your-public-domain.com
+```
+
+### Updating
+
+After code changes, rebuild the app container:
+
+```bash
+docker compose up -d --build app
+```
+
+After changing `DOMAIN` in `.env`, recreate Caddy:
+
+```bash
+docker compose up -d --force-recreate caddy
+```
+
+Validate the Caddy config:
+
+```bash
+docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
+```
+
+### Notes
+
+- Certificates and Caddy state live in the `caddy_data` and `caddy_config` volumes. Keep `caddy_data` to avoid re-issuing certificates.
+- The `app` image build needs network access because `next/font/google` fetches fonts during `npm run build`.
+- Settings are stored in browser `localStorage`, which is scoped to the origin. Moving from `http://localhost:3000` to `https://your-domain` means users must re-enter API keys/search credentials.
+- The app container needs no runtime environment variables; all configuration lives in the browser.
+- Since the app makes LLM/search/MCP requests directly from the browser, Caddy only proxies the static files. Provider CORS rules still apply.
+
 ## Configuration (in-app Settings)
 
 Open **Settings** in the top-right corner.
