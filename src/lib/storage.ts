@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import {
   PROVIDERS,
   SEARCH_PROVIDERS,
@@ -54,15 +55,47 @@ export function sanitizeSettings(value: unknown): AppSettings {
   };
 }
 
-export function loadSettings(): AppSettings {
-  if (typeof window === "undefined") return createDefaultSettings();
+const SERVER_SETTINGS = createDefaultSettings();
+let cachedRaw: string | null | undefined = undefined;
+let cachedSettings: AppSettings = SERVER_SETTINGS;
+const listeners = new Set<() => void>();
+
+function getSnapshot(): AppSettings {
+  if (typeof window === "undefined") return SERVER_SETTINGS;
+  let raw: string | null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultSettings();
-    return sanitizeSettings(JSON.parse(raw));
+    raw = window.localStorage.getItem(STORAGE_KEY);
   } catch {
-    return createDefaultSettings();
+    raw = null;
   }
+  if (cachedRaw === raw) return cachedSettings;
+  cachedRaw = raw;
+  if (!raw) {
+    cachedSettings = createDefaultSettings();
+    return cachedSettings;
+  }
+  try {
+    cachedSettings = sanitizeSettings(JSON.parse(raw));
+  } catch {
+    cachedSettings = createDefaultSettings();
+  }
+  return cachedSettings;
+}
+
+function getServerSnapshot(): AppSettings {
+  return SERVER_SETTINGS;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY || event.key === null) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 export function saveSettings(settings: AppSettings): void {
@@ -70,6 +103,16 @@ export function saveSettings(settings: AppSettings): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
-    // Storage can be unavailable in private browsing or full quota; settings stay in memory.
+    // Storage can be unavailable in private browsing or full quota.
   }
+  cachedRaw = undefined;
+  listeners.forEach((listener) => listener());
+}
+
+export function loadSettings(): AppSettings {
+  return getSnapshot();
+}
+
+export function useSettings(): AppSettings {
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

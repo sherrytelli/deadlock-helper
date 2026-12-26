@@ -240,6 +240,14 @@ function parseGoogleText(data: unknown): string {
     .join("");
 }
 
+function ensureText(text: string, label: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new LLMError(`${label} returned an empty response. Try another model or retry the request.`);
+  }
+  return trimmed;
+}
+
 export async function callLLM(
   settings: LLMSettings,
   turns: ChatTurn[],
@@ -269,7 +277,7 @@ export async function callLLM(
       options.signal,
     );
     const data = await response.json().catch(() => null);
-    return parseAnthropicText(data).trim();
+    return ensureText(parseAnthropicText(data), meta.label);
   }
 
   if (meta.protocol === "google") {
@@ -281,7 +289,7 @@ export async function callLLM(
       options.signal,
     );
     const data = await response.json().catch(() => null);
-    return parseGoogleText(data).trim();
+    return ensureText(parseGoogleText(data), meta.label);
   }
 
   const headers: Record<string, string> = {};
@@ -299,7 +307,7 @@ export async function callLLM(
     options.signal,
   );
   const data = await response.json().catch(() => null);
-  return parseOpenAiText(data).trim();
+  return ensureText(parseOpenAiText(data), meta.label);
 }
 
 export async function testLLMConnection(settings: LLMSettings): Promise<string> {

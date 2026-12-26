@@ -96,9 +96,15 @@ export class McpClient {
       const contentType = response.headers.get("content-type") ?? "";
       const expectedId = payload.id;
       if (contentType.includes("text/event-stream")) {
-        const message = await this.readSseResponse(response, expectedId);
-        const rpc = this.unwrap(message);
-        return rpc;
+        try {
+          const message = await this.readSseResponse(response, expectedId);
+          return this.unwrap(message);
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            throw new McpError("The MCP server timed out while streaming a response.");
+          }
+          throw error;
+        }
       }
 
       const raw = await response.text();
